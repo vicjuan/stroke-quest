@@ -1,0 +1,22 @@
+{
+  "name": "stroke-quest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build --base=./",
+    "preview": "vite preview",
+    "test": "playwright test",
+    "release": "npm run build && node scripts/offline.mjs && node scripts/print.mjs"
+  },
+  "dependencies": {
+    "@fontpkg/tw-moe-std-kai": "4.0.0",
+    "lucide": "^0.468.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "vite": "8.2.0"
+  }
+}

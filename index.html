@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>習字小屋 · Stroke Quest</title>
+    <link rel="icon" href="./house.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a href="#make" class="brand"
+          ><img src="./house.svg" width="46" alt="" />習字小屋</a
+        >
+        <nav>
+          <a href="#make"><i data-lucide="notebook-pen"></i>製作習字單</a
+          ><a href="#scan"><i data-lucide="scan-line"></i>拍照評分</a>
+        </nav>
+        <button id="help"><i data-lucide="circle-help"></i>使用說明</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="make">
+        <div class="heading">
+          <h1>製作習字單</h1>
+          <img src="./pencil.svg" alt="" />
+        </div>
+        <div class="layout">
+          <article class="panel">
+            <h2><i data-lucide="book-open"></i>選擇課次</h2>
+            <p class="book">翰林版國語　/　一年級上學期</p>
+            <div id="lessons"></div>
+            <button class="primary" id="print" disabled>
+              <i data-lucide="printer"></i>列印習字單
+            </button>
+            <div class="note">也可以在列印視窗中另存為 PDF</div>
+          </article>
+          <article class="preview">
+            <div class="toolbar">
+              <h2>習字單預覽</h2>
+              <span class="tag">A4 直式</span>
+              <div class="tools">
+                <button id="prev" aria-label="上一頁">
+                  <i data-lucide="chevron-left"></i></button
+                ><span id="counter"></span
+                ><button id="next" aria-label="下一頁">
+                  <i data-lucide="chevron-right"></i>
+                </button>
+                <button id="zoom" aria-label="放大預覽">
+                  <i data-lucide="maximize-2"></i>
+                </button>
+              </div>
+            </div>
+            <div class="desk"><div id="paper">載入楷書字型中…</div></div>
+          </article>
+        </div>
+      </section>
+      <section id="scan" hidden>
+        <div class="heading">
+          <h1>拍照評分</h1>
+          <img src="./pencil.svg" alt="" />
+        </div>
+        <div class="panel capture">
+          <div id="upload">
+            <i data-lucide="scan-line"></i>
+            <h2>拍下寫好的習字單</h2>
+            <p>
+              一次拍一頁，讓四角黑方塊和下方識別碼都入鏡。<br />請在光線均勻處拍攝，避開陰影和反光。
+            </p>
+          </div>
+          <div id="status" role="status"></div>
+          <div id="manual" hidden>
+            <canvas></canvas><button id="undo">復原上一點</button>
+          </div>
+          <div id="results"></div>
+          <div class="actions">
+            <button class="primary" id="camera">
+              <i data-lucide="camera"></i>拍攝照片</button
+            ><button id="file"><i data-lucide="image"></i>選擇照片</button
+            ><button id="clear" hidden>清除</button>
+          </div>
+          <input id="photo" type="file" accept="image/*" hidden />
+          <div class="note">
+            照片只在這台裝置處理，關閉或重新整理網頁後即清除。
+          </div>
+        </div>
+      </section>
+      <footer>Stroke Quest　·　習字小屋</footer>
+    </main>
+    <dialog>
+      <button id="close" aria-label="關閉"><i data-lucide="x"></i></button>
+      <div id="content"></div>
+    </dialog>
+    <div id="printout"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
