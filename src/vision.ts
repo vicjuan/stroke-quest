@@ -67,43 +67,118 @@ function candidates(gray: Uint8Array, w: number, h: number, threshold: number) {
   }
   return result;
 }
+// A bowed sheet can move the footer independently of its corner markers.
+// Require an exact known code, including the complementary bits, on each scan.
+function decode(map: Project, sample: Sample) {
+  for (const dy of [0, -1, 1, -2, 2, -3, 3, -4, 4]) {
+    const y = 287 + dy;
+    const black = (x: number) =>
+      sample(...map(x, y)) <
+      0.65 * Math.max(sample(...map(x, y - 4)), sample(...map(x, y + 4)));
+    if (!black(82.25)) continue;
+    let bits = "";
+    for (let i = 0; i < 15; i++) {
+      const x = 82.25 + i * 3.25;
+      bits +=
+        [-0.5, 0, 0.5].filter((d) => black(x + d)).length >= 2 ? "1" : "0";
+    }
+    const layout = layouts.find((l) => bits.startsWith(l.sync));
+    if (!layout) continue;
+    const id = layout.pages.findIndex((_, i) => code(i, layout) === bits);
+    if (id >= 0) return { layout, page: layout.pages[id] };
+  }
+}
+
+// Measure the contrast of long printed rules, not individual strokes.
+// Search in paper coordinates after perspective correction.
+function peak(radius: number, contrast: (d: number) => number) {
+  let offset = 0,
+    strength = 0;
+  for (let i = -radius; i <= radius; i++) {
+    const d = i / 10;
+    const value = contrast(d) - Math.abs(d) * 0.012;
+    if (value > strength) {
+      strength = value;
+      offset = d;
+    }
+  }
+  return { offset, strength };
+}
+function alignColumn(
+  map: Project,
+  sample: Sample,
+  x: number,
+  y: number,
+  size: number,
+  step: number,
+) {
+  const at = (u: number, v: number) => sample(...map(u, v));
+  const contrast = (line: number, a: number, b: number) =>
+    Math.max(0, 1 - line / Math.max(1, (a + b) / 2));
+  const edges = Array.from({ length: 12 }, (_, j) => {
+    const base = y + j * size;
+    return peak(45, (d) => {
+      let sum = 0;
+      for (let k = 1; k < step; k++) {
+        const u = x + k,
+          v = base + d;
+        sum += contrast(at(u, v), at(u, v - 0.75), at(u, v + 0.75));
+      }
+      return sum / (step - 1);
+    });
+  });
+  const shifts = Array.from({ length: 11 }, (_, j) =>
+    peak(22, (d) => {
+      let sum = 0;
+      for (const rule of [0, size, step]) {
+        const u = x + rule + d;
+        for (let k = 3; k < size - 2; k++) {
+          const v = y + size * j + k;
+          sum += contrast(at(u, v), at(u - 0.65, v), at(u + 0.65, v));
+        }
+      }
+      return sum / (3 * (size - 5));
+    }),
+  );
+  const valid =
+    edges.filter((e) => e.strength > 0.14).length >= 7 &&
+    shifts.filter((e) => e.strength > 0.12).length >= 6;
+  function local(slot: number, u: number, v: number) {
+    const t = (v - y) / size - slot;
+    const dy = edges[slot].offset * (1 - t) + edges[slot + 1].offset * t;
+    return map(u + shifts[slot].offset, v + dy);
+  }
+  return { valid, local };
+}
 function identify(points: Point[], sample: Sample) {
   const map = projection(points);
-  let bits = "";
-  for (let i = 0; i < 15; i++) {
-    let ink = 0,
-      paper = 0;
-    for (const offset of [-0.55, 0, 0.55]) {
-      const x = 82.25 + i * 3.25 + offset;
-      ink += sample(...map(x, 287));
-      paper += sample(...map(x, 283));
-    }
-    bits += ink < paper * 0.72 ? "1" : "0";
+  const decoded = decode(map, sample);
+  if (!decoded) return;
+  const { layout, page } = decoded;
+  if (layout.vertical) {
+    const columns = page.chars.map((_, i) => {
+      const { x, y } = origin(layout, page, i, 0);
+      return alignColumn(map, sample, x, y, layout.size, layout.step);
+    });
+    if (columns.every((c) => c.valid)) return { map, page, layout, columns };
+    return;
   }
-  const layout = layouts.find((l) => bits.startsWith(l.sync));
-  if (!layout) return;
-  const id = layout.pages.findIndex((_, i) => code(i, layout) === bits);
-  if (id < 0) return;
   // Check grid alignment as well as the code.
-  const page = layout.pages[id];
   const { x, y } = origin(layout, page, 0, 0);
   let hits = 0;
   for (let i = 0; i <= 7; i++) {
-    const u = layout.vertical ? x + 4 : x + i * layout.step;
-    const v = layout.vertical ? y + i * layout.size : y + 5;
     const sampleOffset = (d: number) =>
-      sample(
-        ...map(u + (layout.vertical ? 0 : d), v + (layout.vertical ? d : 0)),
-      );
+      sample(...map(x + i * layout.step + d, y + 5));
     if ([-0.35, 0, 0.35].some((d) => sampleOffset(d) < sampleOffset(2) * 0.88))
       hits++;
   }
-  if (hits >= 4) return { map, page, layout };
+  if (hits >= 4) return { map, page, layout, columns: null };
 }
 function locate(gray: Uint8Array, w: number, h: number, sample: Sample) {
   for (const threshold of [85, 135, 55]) {
     const points = candidates(gray, w, h, threshold);
     if (points.length < 4) continue;
+    const tried = new Set<string>();
     // Find extrema in rotated frames to allow landscape and tilted photos.
     for (let i = 0; i < 18; i++) {
       const angle = (i * Math.PI) / 36;
@@ -124,6 +199,12 @@ function locate(gray: Uint8Array, w: number, h: number, sample: Sample) {
               );
               if (area < w * h * 0.32) continue;
               for (let j = 0; j < 4; j++) {
+                const key = quad.join(",");
+                if (tried.has(key)) {
+                  quad.push(quad.shift()!);
+                  continue;
+                }
+                tried.add(key);
                 const found = identify(quad, sample);
                 if (found) return found;
                 quad.push(quad.shift()!);
@@ -138,7 +219,9 @@ export function analyze(image: ImageData, manual?: Point[]) {
   for (let i = 0; i < gray.length; i++)
     gray[i] = (data[i * 4] + 2 * data[i * 4 + 1] + data[i * 4 + 2]) / 4;
   const sample: Sample = (x, y) =>
-    gray[Math.round(y) * w + Math.round(x)] ?? 255;
+    x < 0 || y < 0 || x > w - 1 || y > h - 1
+      ? 255
+      : gray[Math.round(y) * w + Math.round(x)];
   // Snap imprecise taps to nearby printed squares before decoding.
   function fromTaps(taps: Point[]) {
     for (const threshold of [85, 135, 55]) {
@@ -162,10 +245,13 @@ export function analyze(image: ImageData, manual?: Point[]) {
   }
   const found = manual ? fromTaps(manual) : locate(gray, w, h, sample);
   if (!found) return null;
-  const { page, map, layout } = found;
+  const { page, map, layout, columns } = found;
   const { size, step } = layout;
   function read(character: number, slot: number, reading = false) {
     // Keep the physical aspect ratio. Pad the narrow strip to the shared N × N mask.
+    const project: Project = columns
+      ? (u, v) => columns[character].local(slot, u, v)
+      : map;
     const width = reading ? readingWidth : N;
     const pad = (N - width) / 2;
     const { x: base, y: top } = origin(layout, page, character, slot);
@@ -177,9 +263,9 @@ export function analyze(image: ImageData, manual?: Point[]) {
         const u = start + ((reading ? step - size : size) * (x + 0.5)) / width,
           v = top + (size * (y + 0.5)) / N;
         pixels[y * N + x + pad] =
-          (sample(...map(u - 0.07, v)) +
-            sample(...map(u + 0.07, v)) +
-            sample(...map(u, v + 0.1))) /
+          (sample(...project(u - 0.07, v)) +
+            sample(...project(u + 0.07, v)) +
+            sample(...project(u, v + 0.1))) /
           3;
       }
     return mask(pixels, reading);

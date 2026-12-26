@@ -268,3 +268,124 @@ test("all 77 pronunciations, missing tones, partial and combined scores", async 
   }
   expect(n).toBe(77);
 });
+
+test("curved sheet with displaced footer and only two attempts per column", async ({
+  page,
+}) => {
+  const image = await page.evaluate(() => {
+    const sheet =
+      document.querySelector<HTMLCanvasElement>("#printout canvas")!;
+    const c = sheet.getContext("2d")!;
+    c.resetTransform();
+    for (let i = 0; i < 5; i++) {
+      const x = 1232 - i * 256;
+      for (const slot of [2, 4]) {
+        c.drawImage(
+          sheet,
+          x + 6,
+          238,
+          164,
+          164,
+          x + 6,
+          238 + slot * 176,
+          164,
+          164,
+        );
+        c.drawImage(
+          sheet,
+          x + 179,
+          238,
+          58,
+          164,
+          x + 179,
+          238 + slot * 176,
+          58,
+          164,
+        );
+      }
+    }
+    // Uneven paper lifts the central footer by 3 mm relative to the corners.
+    const out = document.createElement("canvas");
+    out.width = sheet.width;
+    out.height = sheet.height;
+    const ctx = out.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, out.width, out.height);
+    for (let x = 0; x < out.width; x++) {
+      const bend = Math.sin(((x - 80) * Math.PI) / 1520);
+      const dy = 16 * bend;
+      ctx.drawImage(
+        sheet,
+        x,
+        0,
+        1,
+        sheet.height,
+        x,
+        dy,
+        1,
+        sheet.height - 42 * bend,
+      );
+    }
+    return out.toDataURL("image/jpeg", 0.85).split(",")[1];
+  });
+  await page.click('a[href="#scan"]');
+  await page.setInputFiles("#photo", {
+    name: "bent.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from(image, "base64"),
+  });
+  await expect(page.locator("#results h2")).toContainText("一起走");
+  const tabs = page.locator(".subjects button");
+  for (let i = 0; i < 2; i++) {
+    await expect(tabs.nth(i)).toContainText("已評 10 / 25");
+    await tabs.nth(i).click();
+    const scores = await page.locator("#details button").allTextContents();
+    expect(scores.map((v) => v !== "—")).toEqual(
+      Array.from({ length: 25 }, (_, i) => i % 5 < 2),
+    );
+  }
+});
+
+test("both legacy horizontal formats still decode", async ({ page }) => {
+  await page.click('a[href="#scan"]');
+  for (const annotated of [false, true]) {
+    const image = await page.evaluate((annotated) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1680;
+      canvas.height = 2376;
+      const c = canvas.getContext("2d")!;
+      c.scale(8, 8);
+      c.fillStyle = "white";
+      c.fillRect(0, 0, 210, 297);
+      c.fillStyle = "black";
+      for (const x of [10, 200])
+        for (const y of [10, 287]) c.fillRect(x - 3, y - 3, 6, 6);
+      const bits = (annotated ? "10110" : "11010") + "0001111001";
+      for (const [i, b] of [...bits].entries())
+        if (b === "1") c.fillRect(81 + i * 3.25, 285.5, 2.5, 3);
+      const size = annotated ? 20 : 25,
+        step = annotated ? 27 : 25,
+        left = (210 - 7 * step) / 2;
+      c.font = "16px EduKai";
+      c.lineWidth = 0.32;
+      for (const [i, char] of [..."起走你在左我右和向前"].entries()) {
+        const y = 26 + i * 25;
+        for (let j = 0; j < 7; j++)
+          c.strokeRect(left + j * step, y, step, size);
+        c.fillText(char, left + 2, y + 16);
+      }
+      return canvas.toDataURL().split(",")[1];
+    }, annotated);
+    await page.setInputFiles("#photo", {
+      name: "old.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(image, "base64"),
+    });
+    await expect(page.locator("#results h2")).toContainText("一起走　（1/1）");
+    await expect(page.locator("#details button")).toHaveCount(30);
+    await expect(page.locator(".subjects button")).toHaveCount(
+      annotated ? 2 : 1,
+    );
+    await page.click("#clear");
+  }
+});

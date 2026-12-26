@@ -2,8 +2,10 @@ export const N = 96;
 // Estimate paper brightness locally, exclude borders and suppress pale guides.
 export function mask(pixels: Uint8Array, reading = false) {
   const out = new Uint8Array(N * N);
-  const edge = reading ? (N - readingWidth) / 2 + 2 : 3;
-  for (let y = 3; y < N - 3; y++)
+  // Keep edge fragments of curved grid lines out of the character bounds.
+  const inset = reading ? 3 : 5;
+  const edge = reading ? (N - readingWidth) / 2 + 2 : inset;
+  for (let y = inset; y < N - inset; y++)
     for (let x = edge; x < N - edge; x++) {
       const i = y * N + x;
       let bg = 0;
@@ -11,7 +13,7 @@ export function mask(pixels: Uint8Array, reading = false) {
         for (let c = -3; c <= 3; c++) {
           const u = x + 2 * c,
             v = y + 2 * r;
-          if (u >= edge && v >= 3 && u < N - edge && v < N - 3)
+          if (u >= edge && v >= inset && u < N - edge && v < N - inset)
             bg = Math.max(bg, pixels[v * N + u]);
         }
       const cross =
